@@ -526,12 +526,33 @@ model Supplier {
   city           String?
   state          String?
   zip            String?
+  cityIbge       String?         @db.VarChar(7)
   notes          String?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   payables       AccountPayable[]
   goodsReceipts  GoodsReceipt[]
   productLinks   SupplierProductLink[]
+}
+
+/// Município oficial usado em clientes e fornecedores (código IBGE de 7 dígitos).
+model City {
+  id        String   @id @default(uuid())
+  name      String
+  /// Nome sem acento, em minúsculas, para casar "MANAUS" e "Manaus".
+  nameKey   String   @db.VarChar(80)
+  uf        String   @db.VarChar(2)
+  ibge      String   @unique @db.VarChar(7)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([nameKey, uf])
+}
+
+/// Marca a varredura feita na atualização que completou o IBGE dos cadastros.
+model CitySyncState {
+  id         String   @id
+  finishedAt DateTime @default(now())
 }
 
 model Category {

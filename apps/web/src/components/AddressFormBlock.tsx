@@ -1,6 +1,10 @@
+import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+import { api } from '../lib/api';
 import { formatCep } from '../lib/format';
 import { lookupCep } from '../lib/lookups';
+
+type CatalogCity = { id: string; name: string; uf: string; ibge: string };
 
 export type AddressFormFields = {
   zip: string;
@@ -26,7 +30,46 @@ type Props = {
 
 export function AddressFormBlock({ idPrefix, value, onChange, showCityIbge, extra }: Props) {
   const [busy, setBusy] = useState(false);
+  const [ibgeBusy, setIbgeBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const citiesQ = useQuery({
+    queryKey: ['cities'],
+    queryFn: () => api<CatalogCity[]>('/cities'),
+    staleTime: 60_000,
+  });
+
+  function applyCatalogCity(raw: string) {
+    const key = raw.trim().toLocaleLowerCase('pt-BR');
+    const hits = (citiesQ.data ?? []).filter((city) => city.name.toLocaleLowerCase('pt-BR') === key);
+    const uf = value.state.trim().toUpperCase();
+    const hit = hits.find((city) => city.uf === uf) ?? (hits.length === 1 ? hits[0] : undefined);
+    if (!hit) {
+      onChange({ city: raw });
+      return;
+    }
+    onChange({ city: hit.name, state: hit.uf, cityIbge: hit.ibge });
+  }
+
+  async function buscarIbge() {
+    setMsg(null);
+    const name = value.city.trim();
+    const uf = value.state.trim().toUpperCase();
+    if (!name || uf.length !== 2) {
+      setMsg('Informe o nome da cidade e a sigla da UF para buscar o código IBGE.');
+      return;
+    }
+    setIbgeBusy(true);
+    try {
+      const found = await api<CatalogCity>(
+        `/cities/ibge?name=${encodeURIComponent(name)}&uf=${encodeURIComponent(uf)}`,
+      );
+      onChange({ city: found.name, state: found.uf, cityIbge: found.ibge });
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Falha ao consultar o IBGE.');
+    } finally {
+      setIbgeBusy(false);
+    }
+  }
 
   async function buscarCep() {
     setMsg(null);
@@ -128,8 +171,19 @@ export function AddressFormBlock({ idPrefix, value, onChange, showCityIbge, extr
           <input
             id={`${idPrefix}-city`}
             value={value.city}
-            onChange={(e) => onChange({ city: e.target.value })}
+            list={`${idPrefix}-cities`}
+            onChange={(e) => applyCatalogCity(e.target.value)}
+            onBlur={() => {
+              if (value.city.trim() && value.state.trim().length === 2 && !value.cityIbge) {
+                void buscarIbge();
+              }
+            }}
           />
+          <datalist id={`${idPrefix}-cities`}>
+            {(citiesQ.data ?? []).map((city) => (
+              <option key={city.id} value={city.name}>{`${city.uf} · ${city.ibge}`}</option>
+            ))}
+          </datalist>
         </div>
         <div className="field" style={{ flex: '0 0 5rem' }}>
           <label htmlFor={`${idPrefix}-uf`}>UF</label>
@@ -140,6 +194,15 @@ export function AddressFormBlock({ idPrefix, value, onChange, showCityIbge, extr
             maxLength={2}
           />
         </div>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          style={{ marginBottom: '0.15rem' }}
+          disabled={ibgeBusy}
+          onClick={() => void buscarIbge()}
+        >
+          {ibgeBusy ? 'Buscando…' : 'Buscar IBGE'}
+        </button>
       </div>
       {showCityIbge && (
         <div className="field">

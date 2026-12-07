@@ -13,6 +13,7 @@ const ENTITY_LABELS: Record<string, string> = {
   'stock-movements': 'movimentação de estoque',
   'goods-receipts': 'entrada de mercadorias',
   'fiscal-situations': 'situação fiscal',
+  cities: 'cidade',
   'fiscal-codes': 'código fiscal',
   'fiscal/issuer-settings': 'emissor fiscal',
   payables: 'conta a pagar',

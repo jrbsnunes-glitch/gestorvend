@@ -8,6 +8,7 @@ import { validateCpf11 } from '../common/cpf.util';
 import { validateCnpj14 } from '../common/cnpj.util';
 import { TenantPrismaService } from '../prisma/tenant-prisma.service';
 import { MenuAccessService } from '../users/menu-access.service';
+import { CitiesService } from './cities.service';
 import { CustomerCreditService } from './customer-credit.service';
 
 function normalizeDocument(raw: unknown): string | null {
@@ -56,17 +57,6 @@ function normalizeIe(raw: unknown): string | null {
   return digits;
 }
 
-function normalizeCityIbge(raw: unknown): string | null | undefined {
-  if (raw === undefined) return undefined;
-  if (raw == null || raw === '') return null;
-  const digits = String(raw).replace(/\D/g, '');
-  if (!digits) return null;
-  if (digits.length !== 7) {
-    throw new BadRequestException('Código IBGE do município deve ter 7 dígitos.');
-  }
-  return digits;
-}
-
 @Controller('customers')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class CustomersController {
@@ -74,6 +64,7 @@ export class CustomersController {
     private readonly tenantPrisma: TenantPrismaService,
     private readonly customerCredit: CustomerCreditService,
     private readonly menuAccess: MenuAccessService,
+    private readonly cities: CitiesService,
   ) {}
 
   @Get()
@@ -198,6 +189,11 @@ export class CustomersController {
     );
     const db = await this.tenantPrisma.getClient(user.tenantSlug);
     const birthDate = parseBirthDate(body.birthDate);
+    const place = await this.cities.canonicalize(db, {
+      city: strOrNull(body.city),
+      state: strOrNull(body.state),
+      cityIbge: body.cityIbge == null || body.cityIbge === '' ? null : String(body.cityIbge),
+    });
     return db.customer.create({
       data: {
         name: String(body.name ?? ''),
@@ -211,10 +207,10 @@ export class CustomersController {
         number: strOrNull(body.number),
         complement: strOrNull(body.complement),
         district: strOrNull(body.district),
-        city: strOrNull(body.city),
-        state: strOrNull(body.state)?.toUpperCase().slice(0, 2) ?? null,
+        city: place.city,
+        state: place.state,
         zip: body.zip ? String(body.zip).replace(/\D/g, '').slice(0, 8) || null : null,
-        cityIbge: normalizeCityIbge(body.cityIbge) ?? null,
+        cityIbge: place.cityIbge,
         segment: strOrNull(body.segment),
         notes: strOrNull(body.notes),
         ...(birthDate !== undefined ? { birthDate } : {}),
@@ -239,6 +235,21 @@ export class CustomersController {
     );
     const db = await this.tenantPrisma.getClient(user.tenantSlug);
     const birthDate = parseBirthDate(body.birthDate);
+    const current = await db.customer.findUnique({ where: { id } });
+    const placeTouched =
+      body.city !== undefined || body.state !== undefined || body.cityIbge !== undefined;
+    const place = placeTouched
+      ? await this.cities.canonicalize(db, {
+          city: body.city !== undefined ? strOrNull(body.city) : current?.city ?? null,
+          state: body.state !== undefined ? strOrNull(body.state) : current?.state ?? null,
+          cityIbge:
+            body.cityIbge !== undefined
+              ? body.cityIbge == null || body.cityIbge === ''
+                ? null
+                : String(body.cityIbge)
+              : current?.cityIbge ?? null,
+        })
+      : null;
     return db.customer.update({
       where: { id },
       data: {
@@ -253,14 +264,10 @@ export class CustomersController {
         ...(body.number !== undefined && { number: strOrNull(body.number) }),
         ...(body.complement !== undefined && { complement: strOrNull(body.complement) }),
         ...(body.district !== undefined && { district: strOrNull(body.district) }),
-        ...(body.city !== undefined && { city: strOrNull(body.city) }),
-        ...(body.state !== undefined && {
-          state: strOrNull(body.state)?.toUpperCase().slice(0, 2) ?? null,
-        }),
+        ...(place && { city: place.city, state: place.state, cityIbge: place.cityIbge }),
         ...(body.zip !== undefined && {
           zip: body.zip ? String(body.zip).replace(/\D/g, '').slice(0, 8) || null : null,
         }),
-        ...(body.cityIbge !== undefined && { cityIbge: normalizeCityIbge(body.cityIbge) ?? null }),
         ...(body.segment !== undefined && { segment: strOrNull(body.segment) }),
         ...(body.notes !== undefined && { notes: strOrNull(body.notes) }),
         ...(birthDate !== undefined && { birthDate }),

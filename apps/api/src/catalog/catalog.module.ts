@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { UsersModule } from '../users/users.module';
 import { CategoriesController } from './categories.controller';
+import { CitiesController } from './cities.controller';
+import { CitiesService } from './cities.service';
 import { CustomerCreditService } from './customer-credit.service';
 import { CustomerGroupsController } from './customer-groups.controller';
 import { CustomersController } from './customers.controller';
@@ -20,6 +22,7 @@ import { ProductRecipeService } from './product-recipe.service';
   imports: [UsersModule],
   controllers: [
     CustomersController,
+    CitiesController,
     CustomerGroupsController,
     SuppliersController,
     CategoriesController,
@@ -32,7 +35,7 @@ import { ProductRecipeService } from './product-recipe.service';
     LookupsController,
     CatalogProductImagesController,
   ],
-  providers: [CustomerCreditService, ProductImageStorage, ProductRecipeService],
-  exports: [CustomerCreditService, ProductImageStorage, ProductRecipeService],
+  providers: [CustomerCreditService, ProductImageStorage, ProductRecipeService, CitiesService],
+  exports: [CustomerCreditService, ProductImageStorage, ProductRecipeService, CitiesService],
 })
 export class CatalogModule {}

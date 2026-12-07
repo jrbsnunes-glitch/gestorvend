@@ -95,6 +95,7 @@ const FinancialOverviewReportsPage = lazy(() =>
 const GeneralRegistersShell = lazy(() =>
   import('./pages/GeneralRegistersShell').then((m) => ({ default: m.GeneralRegistersShell })),
 );
+const CitiesPage = lazy(() => import('./pages/CitiesPage').then((m) => ({ default: m.CitiesPage })));
 const ReferentialChartPage = lazy(() =>
   import('./pages/ReferentialChartPage').then((m) => ({ default: m.ReferentialChartPage })),
 );
@@ -536,6 +537,7 @@ function AppInner() {
               <Route path="situacao-fiscal" element={<FiscalSituationsPage />} />
               <Route path="natureza-operacao" element={<OperationNaturesPage />} />
               <Route path="formas-pagamento" element={<PaymentFormsPage />} />
+              <Route path="cidades" element={<CitiesPage />} />
             </Route>
             <Route path="estoque" element={<StockShell />}>
               <Route index element={<Navigate to="painel" replace />} />

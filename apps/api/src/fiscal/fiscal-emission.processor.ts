@@ -15,6 +15,7 @@ import { ActivityLogService } from '../activity-logs/activity-log.service';
 import { validateSaleItemsForFiscalEmission } from './fiscal-emission-validation';
 import { resolveFiscalEmitTransport, type FiscalEmitTransport } from './fiscal-emit-transport';
 import { buildNfceAccessKey } from './utils/nfe-access-key';
+import { cityNameKey, validCityIbge } from '../catalog/city-name';
 import { lookupIbgeByCep } from './utils/via-cep';
 import { ufToCodIbge } from './utils/uf-ibge';
 import { formatSefazDateTime } from '../common/iana-timezone.util';
@@ -826,13 +827,27 @@ export class FiscalEmissionProcessorService {
     let dest: DestInput | undefined;
     if (sale.customer) {
       const custDoc = (sale.customer.document ?? '').replace(/\D/g, '');
-      let destMunIbge =
-        (sale.customer.cityIbge ?? '').replace(/\D/g, '').padStart(7, '0').slice(-7) || '';
-      if (!destMunIbge && sale.customer.zip) {
-        destMunIbge = (await lookupIbgeByCep(sale.customer.zip)) ?? '';
+      let destMunIbge = validCityIbge(sale.customer.cityIbge);
+      if (!destMunIbge && sale.customer.city) {
+        const uf = (sale.customer.state ?? '').trim().toUpperCase().slice(0, 2);
+        const row = await db.city.findFirst({
+          where: uf
+            ? { nameKey: cityNameKey(sale.customer.city), uf }
+            : { nameKey: cityNameKey(sale.customer.city) },
+        });
+        if (row) destMunIbge = row.ibge;
       }
-      if (!destMunIbge && sale.customer.city && sale.customer.state?.trim().toUpperCase() === ufSig) {
-        destMunIbge = munEmit;
+      if (!destMunIbge && sale.customer.zip) {
+        destMunIbge = validCityIbge(await lookupIbgeByCep(sale.customer.zip));
+      }
+      if (!destMunIbge && !sale.customer.city?.trim()) {
+        destMunIbge = validCityIbge(munEmit);
+      }
+      if (!destMunIbge) {
+        const place = [sale.customer.city, sale.customer.state].filter(Boolean).join('/');
+        throw new Error(
+          `Informe o código IBGE de ${place || 'a cidade do cliente'} em Cadastros gerais → Cidades.`,
+        );
       }
       const dest55Ie = isNfe ? destIeFromCustomer(custDoc, sale.customer.ie) : null;
       dest = {

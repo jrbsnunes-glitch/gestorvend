@@ -18,6 +18,7 @@ import { JwtPayload } from '../auth/strategies/jwt.strategy';
 import { validateCnpj14 } from '../common/cnpj.util';
 import { validateCpf11 } from '../common/cpf.util';
 import { TenantPrismaService } from '../prisma/tenant-prisma.service';
+import { CitiesService } from './cities.service';
 
 function normalizeDocument(raw: unknown): string | null {
   if (raw == null || raw === '') return null;
@@ -44,7 +45,10 @@ function strOrNull(v: unknown): string | null {
 @Controller('suppliers')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class SuppliersController {
-  constructor(private readonly tenantPrisma: TenantPrismaService) {}
+  constructor(
+    private readonly tenantPrisma: TenantPrismaService,
+    private readonly cities: CitiesService,
+  ) {}
 
   @Get()
   @Roles('admin', 'manager', 'seller', 'finance')
@@ -70,6 +74,11 @@ export class SuppliersController {
   @Roles('admin', 'manager', 'seller')
   async create(@CurrentUser() user: JwtPayload, @Body() body: Record<string, unknown>) {
     const db = await this.tenantPrisma.getClient(user.tenantSlug);
+    const place = await this.cities.canonicalize(db, {
+      city: strOrNull(body.city),
+      state: strOrNull(body.state),
+      cityIbge: body.cityIbge == null || body.cityIbge === '' ? null : String(body.cityIbge),
+    });
     return db.supplier.create({
       data: {
         legalName: String(body.legalName ?? ''),
@@ -81,8 +90,9 @@ export class SuppliersController {
         number: strOrNull(body.number),
         complement: strOrNull(body.complement),
         district: strOrNull(body.district),
-        city: strOrNull(body.city),
-        state: strOrNull(body.state)?.toUpperCase().slice(0, 2) ?? null,
+        city: place.city,
+        state: place.state,
+        cityIbge: place.cityIbge,
         zip: body.zip ? String(body.zip).replace(/\D/g, '').slice(0, 8) || null : null,
         segment: strOrNull(body.segment),
         notes: strOrNull(body.notes),
@@ -105,6 +115,21 @@ export class SuppliersController {
     @Body() body: Record<string, unknown>,
   ) {
     const db = await this.tenantPrisma.getClient(user.tenantSlug);
+    const current = await db.supplier.findUnique({ where: { id } });
+    const placeTouched =
+      body.city !== undefined || body.state !== undefined || body.cityIbge !== undefined;
+    const place = placeTouched
+      ? await this.cities.canonicalize(db, {
+          city: body.city !== undefined ? strOrNull(body.city) : current?.city ?? null,
+          state: body.state !== undefined ? strOrNull(body.state) : current?.state ?? null,
+          cityIbge:
+            body.cityIbge !== undefined
+              ? body.cityIbge == null || body.cityIbge === ''
+                ? null
+                : String(body.cityIbge)
+              : current?.cityIbge ?? null,
+        })
+      : null;
     return db.supplier.update({
       where: { id },
       data: {
@@ -117,10 +142,7 @@ export class SuppliersController {
         ...(body.number !== undefined && { number: strOrNull(body.number) }),
         ...(body.complement !== undefined && { complement: strOrNull(body.complement) }),
         ...(body.district !== undefined && { district: strOrNull(body.district) }),
-        ...(body.city !== undefined && { city: strOrNull(body.city) }),
-        ...(body.state !== undefined && {
-          state: strOrNull(body.state)?.toUpperCase().slice(0, 2) ?? null,
-        }),
+        ...(place && { city: place.city, state: place.state, cityIbge: place.cityIbge }),
         ...(body.zip !== undefined && {
           zip: body.zip ? String(body.zip).replace(/\D/g, '').slice(0, 8) || null : null,
         }),

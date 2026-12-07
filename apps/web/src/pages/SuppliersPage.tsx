@@ -34,6 +34,7 @@ type Supplier = {
   district?: string | null;
   city: string | null;
   state?: string | null;
+  cityIbge?: string | null;
   zip?: string | null;
   segment: string | null;
 };
@@ -150,7 +151,7 @@ export function SuppliersPage() {
       district: s.district ?? '',
       city: s.city ?? '',
       state: s.state ?? '',
-      cityIbge: '',
+      cityIbge: s.cityIbge ?? '',
     });
     setSegment(s.segment ?? '');
     setErr(null);
@@ -170,6 +171,7 @@ export function SuppliersPage() {
       city: addr.city || null,
       state: addr.state || null,
       zip: addr.zip.replace(/\D/g, '') || null,
+      cityIbge: addr.cityIbge.replace(/\D/g, '').slice(0, 7) || null,
       segment: segment || null,
     };
   }
@@ -314,6 +316,7 @@ export function SuppliersPage() {
       <AddressFormBlock
         idPrefix="s"
         value={addr}
+        showCityIbge
         onChange={(patch) => setAddr((a) => ({ ...a, ...patch }))}
         extra={
           <div className="field">
@@ -697,6 +700,7 @@ export function SuppliersPage() {
                           viewData.complement,
                           viewData.district,
                           [viewData.city, viewData.state].filter(Boolean).join('/'),
+                          viewData.cityIbge ? `IBGE ${viewData.cityIbge}` : null,
                           viewData.zip ? `CEP ${formatCep(viewData.zip)}` : null,
                         ]
                           .filter(Boolean)
