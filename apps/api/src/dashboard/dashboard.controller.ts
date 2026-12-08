@@ -1,4 +1,4 @@
-import { Controller, Get, Logger, UseGuards } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Logger, UseGuards } from '@nestjs/common';
 
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
@@ -25,6 +25,7 @@ import {
 } from '../generated/tenant-client';
 
 import { TenantPrismaService } from '../prisma/tenant-prisma.service';
+import { MenuAccessService } from '../users/menu-access.service';
 import {
   sumCardCreditSalesAtSale,
   sumReceivableSettlementsViaCash,
@@ -74,7 +75,10 @@ export class DashboardController {
 
   private readonly logger = new Logger(DashboardController.name);
 
-  constructor(private readonly tenantPrisma: TenantPrismaService) {}
+  constructor(
+    private readonly tenantPrisma: TenantPrismaService,
+    private readonly menuAccess: MenuAccessService,
+  ) {}
 
   private async salesTrendMonthPoints(
     db: Awaited<ReturnType<TenantPrismaService['getClient']>>,
@@ -99,6 +103,17 @@ export class DashboardController {
   private async buildOverview(user: JwtPayload) {
 
     const db = await this.tenantPrisma.getClient(user.tenantSlug);
+    const manager = this.menuAccess.isManagerOrAdmin(user.roles);
+    if (!manager) {
+      const home = await this.menuAccess.getFlags(user.tenantSlug, user.sub, user.roles, 'home');
+      if (!home.canView) {
+        throw new ForbiddenException('Sem permissão para acessar «Início».');
+      }
+    }
+    const cashFlags = manager
+      ? null
+      : await this.menuAccess.getFlags(user.tenantSlug, user.sub, user.roles, 'cash');
+    const includeCashList = manager || Boolean(cashFlags?.canView);
 
     const now = new Date();
 
@@ -345,7 +360,8 @@ export class DashboardController {
 
       }),
 
-      db.cashRegisterSession.findMany({
+      includeCashList
+        ? db.cashRegisterSession.findMany({
 
         where: { status: CashSessionStatus.OPEN },
 
@@ -353,7 +369,8 @@ export class DashboardController {
 
         include: { user: { select: { name: true } } },
 
-      }),
+      })
+        : Promise.resolve([]),
 
       db.accountPayable.findMany({
 

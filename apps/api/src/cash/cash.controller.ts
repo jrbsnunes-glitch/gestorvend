@@ -27,6 +27,7 @@ import {
   type PrismaClient,
 } from '../generated/tenant-client';
 import { TenantPrismaService } from '../prisma/tenant-prisma.service';
+import { MenuAccessService } from '../users/menu-access.service';
 import { ActivityLogAction } from '../generated/tenant-client';
 import { ActivityLogService } from '../activity-logs/activity-log.service';
 import { describeMapChanges, describePaymentMethodAmounts } from '../activity-logs/activity-log.helpers';
@@ -386,7 +387,17 @@ export class CashController {
   constructor(
     private readonly tenantPrisma: TenantPrismaService,
     private readonly activityLog: ActivityLogService,
+    private readonly menuAccess: MenuAccessService,
   ) {}
+
+  /** Lista e relatórios com valores de todos os caixas exigem Exibir em Caixa. */
+  private async assertCanViewCashList(user: JwtPayload): Promise<void> {
+    if (this.menuAccess.isManagerOrAdmin(user.roles)) return;
+    const flags = await this.menuAccess.getFlags(user.tenantSlug, user.sub, user.roles, 'cash');
+    if (!flags.canView) {
+      throw new ForbiddenException('Sem permissão para acessar «Caixa».');
+    }
+  }
 
   /**
    * Caixa aberto do operador logado. Mantido por compatibilidade — Caixa só
@@ -455,6 +466,26 @@ export class CashController {
   ) {
     const db = await this.tenantPrisma.getClient(user.tenantSlug);
     const isManager = user.roles.includes('admin') || user.roles.includes('manager');
+    if (!isManager) {
+      const flags = await this.menuAccess.getFlags(user.tenantSlug, user.sub, user.roles, 'cash');
+      if (!flags.canView) {
+        if (status !== 'OPEN') return [];
+        return db.cashRegisterSession.findMany({
+          where: { status: CashSessionStatus.OPEN, userId: user.sub },
+          orderBy: { controlNumber: 'desc' },
+          select: {
+            id: true,
+            controlNumber: true,
+            status: true,
+            openedAt: true,
+            closedAt: true,
+            userId: true,
+            user: { select: { id: true, name: true, email: true } },
+          },
+          take: 50,
+        });
+      }
+    }
     const where: Record<string, unknown> = {};
     if (status === 'OPEN') where.status = CashSessionStatus.OPEN;
     if (status === 'CLOSED') where.status = CashSessionStatus.CLOSED;
@@ -631,6 +662,7 @@ export class CashController {
     /** OPEN | CLOSED | RECONCILED | ALL (padrão: todos) */
     @Query('status') statusRaw?: string,
   ) {
+    await this.assertCanViewCashList(user);
     const db = await this.tenantPrisma.getClient(user.tenantSlug);
     const isManager = user.roles.includes('admin') || user.roles.includes('manager');
 
@@ -1065,6 +1097,7 @@ export class CashController {
   @Get('control-range')
   @Roles('admin', 'manager', 'seller')
   async controlRange(@CurrentUser() user: JwtPayload) {
+    await this.assertCanViewCashList(user);
     const db = await this.tenantPrisma.getClient(user.tenantSlug);
     const isManager = user.roles.includes('admin') || user.roles.includes('manager');
     const where: Record<string, unknown> = {};
@@ -1111,6 +1144,7 @@ export class CashController {
     @Query('controlFrom') controlFromRaw?: string,
     @Query('controlTo') controlToRaw?: string,
   ) {
+    await this.assertCanViewCashList(user);
     const db = await this.tenantPrisma.getClient(user.tenantSlug);
     const isManager = user.roles.includes('admin') || user.roles.includes('manager');
 

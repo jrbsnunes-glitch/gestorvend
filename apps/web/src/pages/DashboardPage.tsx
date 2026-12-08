@@ -8,6 +8,7 @@ import { SalesMonthChart } from '../components/SalesMonthChart';
 import { ApiHttpError, api } from '../lib/api';
 import { companyDisplayName, useCompanyBranding } from '../lib/company-branding';
 import { isManager } from '../lib/auth';
+import { useMenuAccess } from '../hooks/useMenuAccess';
 import { calendarDayFromInstant, getActiveBusinessTimezone } from '../lib/business-timezone';
 import { formatBRL, formatCalendarDate, formatDate } from '../lib/format';
 import { todayISODate } from '../lib/local-date';
@@ -356,6 +357,8 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const company = useCompanyBranding();
   const managerView = isManager();
+  const menuAccess = useMenuAccess();
+  const canSeeCashList = managerView || menuAccess.canView('cash');
   const [expandedPanel, setExpandedPanel] = useState<DashPanelKey | null>(null);
   const [openPanels, setOpenPanels] = useState<ReadonlySet<DashPanelKey>>(() => new Set());
   const turnoverReportPath = buildProductTurnoverLastDaysPath(30, '/');
@@ -481,7 +484,11 @@ export function DashboardPage() {
         <div className="company-page-head__text">
           <h1 className="page-title">Início</h1>
           <p className="page-desc">
-            {managerView ? 'Resumo do dia e da operação.' : 'Caixas abertos no momento.'}
+            {managerView
+              ? 'Resumo do dia e da operação.'
+              : canSeeCashList
+                ? 'Caixas abertos no momento.'
+                : 'Nenhum painel liberado neste acesso.'}
             {overview.dataUpdatedAt ? (
               <>
                 {' '}
@@ -683,6 +690,7 @@ export function DashboardPage() {
       </section>
       ) : null}
 
+      {canSeeCashList ? (
       <section className="dash-row-sessions">
         <article className="card dash-block dash-block--sessions">
           <header className="dash-block-head">
@@ -709,6 +717,7 @@ export function DashboardPage() {
           ) : null}
         </article>
       </section>
+      ) : null}
 
       {managerView ? (
       <section className="dash-row-sales-chart">

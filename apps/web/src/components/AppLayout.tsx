@@ -22,7 +22,7 @@ import {
   setCachedEnabledModules,
   type TenantModuleAddon,
 } from '../lib/auth';
-import { navPathToMenuKey } from '../lib/menu-access';
+import { navPathToMenuKey, pathToMenuKey } from '../lib/menu-access';
 import { useMenuAccess } from '../hooks/useMenuAccess';
 import { isGestorVendDesktop } from '../lib/desktop-bridge';
 import { APP_VERSION } from '../version';
@@ -286,6 +286,14 @@ export function AppLayout({ onLogout }: { onLogout: () => void }) {
 
   if (technicianOnly && !location.pathname.startsWith('/ordens-servico')) {
     return <Navigate to="/ordens-servico" replace />;
+  }
+
+  if (!menuAccess.isLoading && menuAccess.data && !menuAccess.isFullAccess) {
+    const menuKey = pathToMenuKey(location.pathname);
+    if (menuKey && !menuAccess.canView(menuKey)) {
+      const fallback = items.find((it) => pathToMenuKey(it.to) !== menuKey)?.to ?? '/vendas';
+      return <Navigate to={fallback} replace />;
+    }
   }
 
   function toggleCollapsed() {
