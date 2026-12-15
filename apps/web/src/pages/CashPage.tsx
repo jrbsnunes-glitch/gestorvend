@@ -203,12 +203,19 @@ const SALES_COLLAPSE_THRESHOLD = 5;
 const PAYMENT_LABELS: Record<string, string> = {
   CASH: 'Dinheiro',
   CARD: 'Cartão',
+  CARD_CREDIT: 'Cartão de crédito',
+  CARD_DEBIT: 'Cartão de débito',
   PIX: 'Pix',
   CREDIT: 'Crediário',
   REQUISITION: 'Requisição',
   OTHER: 'Outro',
   EXPENSE: 'Despesa',
 };
+
+function paymentFormDisplayName(key: string): string {
+  const raw = key.trim();
+  return PAYMENT_LABELS[raw] ?? PAYMENT_LABELS[raw.toUpperCase()] ?? raw;
+}
 
 /** Coluna lista: mesma paleta das diferenças na conciliação do detalhe. */
 function listReconciliationDiffCell(value: number | null): ReactNode {
@@ -2463,7 +2470,9 @@ function SessionDetailDrawer({
                       .sort((a, b) => b[1] - a[1])
                       .map(([name, amt]) => (
                         <div key={name} className="cash-detail-kv__row">
-                          <span className="cash-detail-kv__label">{name}</span>
+                          <span className="cash-detail-kv__label cash-detail-kv__label--emphasis">
+                            {paymentFormDisplayName(name)}
+                          </span>
                           <span className="cash-detail-kv__value">{formatBRL(amt)}</span>
                         </div>
                       ))}
