@@ -1133,7 +1133,7 @@ export function FiscalNotesPage() {
       </div>
       ) : (
       <div className="table-wrap" style={{ marginTop: '0.75rem' }}>
-        <table className="data-table">
+        <table className="data-table fiscal-notes-table">
           <thead>
             <tr>
               <th className="no-print" style={{ width: '2.2rem' }}>
@@ -1197,7 +1197,7 @@ export function FiscalNotesPage() {
                     </div>
                   ) : null}
                 </td>
-                <td style={{ fontSize: '0.78rem', wordBreak: 'break-all' }}>
+                <td className="fiscal-notes-key">
                   {r.accessKey ?? '—'}
                   {r.protocol ? <div>Prot. {r.protocol}</div> : null}
                   {r.lastError ? (
