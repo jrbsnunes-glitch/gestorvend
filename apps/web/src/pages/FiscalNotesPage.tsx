@@ -20,6 +20,7 @@ import { api, apiDownload } from '../lib/api';
 import { formatBRL, formatDate } from '../lib/format';
 import { trimFilterPeriod, validateFilterPeriodRange } from '../lib/list-filters';
 import { matchesListSearch } from '../lib/list-search';
+import { fiscalNoteNumberLabel } from '../lib/fiscal-note-number';
 import {
   canEditFiscalNoteSaleContent,
   FiscalNoteSaleEditor,
@@ -45,6 +46,8 @@ type FiscalDocRow = {
   kind: TabKind;
   status: string;
   accessKey: string | null;
+  serie?: number | null;
+  nNF?: number | null;
   protocol: string | null;
   tpEmis: number;
   xmlPath?: string | null;
@@ -85,6 +88,8 @@ type Filters = {
   dateTo: string;
   controlMin: string;
   controlMax: string;
+  noteMin: string;
+  noteMax: string;
   customerId: string;
   customerSegment: string;
   authorized: boolean;
@@ -96,6 +101,8 @@ const EMPTY_FILTERS: Filters = {
   dateTo: '',
   controlMin: '',
   controlMax: '',
+  noteMin: '',
+  noteMax: '',
   customerId: '',
   customerSegment: '',
   authorized: false,
@@ -176,7 +183,7 @@ function tabToSearch(tab: TabKind): string {
   return 'NFC_E';
 }
 
-function buildQuery(kind: FiscalKind, f: Filters, page: number): string {
+function buildQuery(kind: FiscalKind, f: Filters, page: number, search: string): string {
   const p = new URLSearchParams();
   p.set('kind', kind);
   p.set('take', String(LIST_PAGE_SIZE));
@@ -185,6 +192,9 @@ function buildQuery(kind: FiscalKind, f: Filters, page: number): string {
   if (f.dateTo) p.set('dateTo', f.dateTo);
   if (f.controlMin.trim()) p.set('controlMin', f.controlMin.trim());
   if (f.controlMax.trim()) p.set('controlMax', f.controlMax.trim());
+  if (f.noteMin.trim()) p.set('noteMin', f.noteMin.trim());
+  if (f.noteMax.trim()) p.set('noteMax', f.noteMax.trim());
+  if (search.trim()) p.set('q', search.trim());
   if (f.customerId) p.set('customerId', f.customerId);
   if (f.customerSegment.trim()) p.set('customerSegment', f.customerSegment.trim());
   if (f.authorized) p.set('authorized', '1');
@@ -224,8 +234,8 @@ export function FiscalNotesPage() {
 
   const fiscalTab = tab === 'SALES' ? 'NFC_E' : tab;
   const qs = useMemo(
-    () => buildQuery(fiscalTab, applied, page),
-    [fiscalTab, applied, page],
+    () => buildQuery(fiscalTab, applied, page, appliedSearch),
+    [fiscalTab, applied, page, appliedSearch],
   );
 
   const company = useQuery({
@@ -505,19 +515,14 @@ export function FiscalNotesPage() {
     applied.dateTo !== '' ||
     applied.controlMin.trim() !== '' ||
     applied.controlMax.trim() !== '' ||
+    applied.noteMin.trim() !== '' ||
+    applied.noteMax.trim() !== '' ||
     applied.customerId !== '' ||
     applied.customerSegment.trim() !== '' ||
     applied.authorized ||
     applied.contingency;
 
-  const apiRows = list.data?.items ?? [];
-  const rows = useMemo(() => {
-    const q = appliedSearch.trim();
-    if (!q) return apiRows;
-    return apiRows.filter((r) =>
-      matchesListSearch([String(r.sale.number), r.sale.customer?.name], q),
-    );
-  }, [apiRows, appliedSearch]);
+  const rows = list.data?.items ?? [];
 
   const sendableRows = useMemo(
     () => rows.filter((r) => canSendFiscalNote(r.status)),
@@ -704,7 +709,7 @@ export function FiscalNotesPage() {
           <div className="modal" role="dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
             <h2>Pesquisar notas</h2>
             <p style={{ margin: '0 0 0.75rem', fontSize: '0.88rem', color: 'var(--color-text-secondary)' }}>
-              Número de controle (venda) ou nome do cliente na página carregada.
+              Controle da venda, número da NF-e/NFC-e ou nome do cliente. A busca vale para toda a lista, não só a página atual.
             </p>
             <div className="field">
               <label htmlFor="fn-search-q">Termo</label>
@@ -715,7 +720,7 @@ export function FiscalNotesPage() {
                 autoFocus
                 value={draftSearch}
                 onChange={(e) => setDraftSearch(e.target.value)}
-                placeholder="Ex.: 42, João…"
+                placeholder="Ex.: 34, 839, João…"
               />
             </div>
             <div className="modal-actions">
@@ -738,6 +743,7 @@ export function FiscalNotesPage() {
                 className="btn btn-primary"
                 onClick={() => {
                   setAppliedSearch(draftSearch.trim());
+                  setPage(1);
                   setSearchOpen(false);
                 }}
               >
@@ -812,6 +818,28 @@ export function FiscalNotesPage() {
                   min={1}
                   value={filters.controlMax}
                   onChange={(raw) => setFilters((f) => ({ ...f, controlMax: raw }))}
+                />
+              </div>
+            </div>
+            <div className="form-row form-row--2">
+              <div className="field">
+                <label htmlFor="fn-nmin">Número da nota mín.</label>
+                <NumericInput
+                  id="fn-nmin"
+                  integer
+                  min={1}
+                  value={filters.noteMin}
+                  onChange={(raw) => setFilters((f) => ({ ...f, noteMin: raw }))}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="fn-nmax">Número da nota máx.</label>
+                <NumericInput
+                  id="fn-nmax"
+                  integer
+                  min={1}
+                  value={filters.noteMax}
+                  onChange={(raw) => setFilters((f) => ({ ...f, noteMax: raw }))}
                 />
               </div>
             </div>
@@ -1118,6 +1146,7 @@ export function FiscalNotesPage() {
                 />
               </th>
               <th className="num">Controle</th>
+              <th>Nota</th>
               <th>Data</th>
               <th>Cliente</th>
               <th>Situação</th>
@@ -1129,14 +1158,14 @@ export function FiscalNotesPage() {
           <tbody>
             {list.isLoading && (
               <tr>
-                <td colSpan={8} className="empty">
+                <td colSpan={9} className="empty">
                   Carregando…
                 </td>
               </tr>
             )}
             {!list.isLoading && rows.length === 0 && (
               <tr>
-                <td colSpan={8} className="empty">
+                <td colSpan={9} className="empty">
                   Nenhuma nota encontrada para {tab === 'NFC_E' ? 'NFC-e' : 'NF-e'} com os filtros atuais.
                 </td>
               </tr>
@@ -1157,6 +1186,7 @@ export function FiscalNotesPage() {
                   />
                 </td>
                 <td className="num">{r.sale.number}</td>
+                <td>{fiscalNoteNumberLabel(r.kind, r.accessKey, r.nNF)}</td>
                 <td>{formatDate(r.sale.createdAt)}</td>
                 <td>{r.sale.customer?.name ?? 'Consumidor'}</td>
                 <td>
@@ -1531,6 +1561,8 @@ function fiscalNoteViewSections(doc: FiscalDocDetail, omitItems = false): Record
       title: 'Dados da nota',
       fields: [
         { label: 'Controle', value: doc.sale.number },
+        { label: 'Número da nota', value: fiscalNoteNumberLabel(doc.kind, doc.accessKey, doc.nNF) },
+        { label: 'Série', value: doc.serie ?? '—' },
         { label: 'Tipo', value: doc.kind === 'NFC_E' ? 'NFC-e' : 'NF-e' },
         {
           label: 'Situação',
@@ -1692,6 +1724,8 @@ function FiscalNotesReportsPanel({
   const [cfop, setCfop] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [noteMin, setNoteMin] = useState('');
+  const [noteMax, setNoteMax] = useState('');
 
   function openPrint() {
     const p = new URLSearchParams();
@@ -1703,6 +1737,8 @@ function FiscalNotesReportsPanel({
     if (cfop.trim()) p.set('cfop', cfop.trim());
     if (dateFrom) p.set('dateFrom', dateFrom);
     if (dateTo) p.set('dateTo', dateTo);
+    if (noteMin.trim()) p.set('noteMin', noteMin.trim());
+    if (noteMax.trim()) p.set('noteMax', noteMax.trim());
     if (printKind === 'second') {
       if (!selectedId) {
         window.alert('Selecione uma nota na listagem antes de imprimir a segunda via.');
@@ -1803,6 +1839,35 @@ function FiscalNotesReportsPanel({
                 onChange={(e) => setCfop(e.target.value.replace(/\D/g, '').slice(0, 4))}
                 placeholder="Ex.: 5102"
               />
+            </div>
+          )}
+
+          {(printKind === 'period' ||
+            printKind === 'product' ||
+            printKind === 'category' ||
+            printKind === 'cfop' ||
+            printKind === 'customer') && (
+            <div className="form-row form-row--2">
+              <div className="field">
+                <label htmlFor="fn-rep-nmin">Número da nota mín.</label>
+                <NumericInput
+                  id="fn-rep-nmin"
+                  integer
+                  min={1}
+                  value={noteMin}
+                  onChange={setNoteMin}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="fn-rep-nmax">Número da nota máx.</label>
+                <NumericInput
+                  id="fn-rep-nmax"
+                  integer
+                  min={1}
+                  value={noteMax}
+                  onChange={setNoteMax}
+                />
+              </div>
             </div>
           )}
 

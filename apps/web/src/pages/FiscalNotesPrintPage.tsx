@@ -7,6 +7,7 @@ import { api } from '../lib/api';
 import { PrintActions } from '../components/PrintActions';
 import './cash-print.css';
 import { formatBRL, formatDate } from '../lib/format';
+import { fiscalNoteNumberLabel } from '../lib/fiscal-note-number';
 
 type DocRow = {
   id: string;
@@ -14,6 +15,7 @@ type DocRow = {
   kind: string;
   status: string;
   accessKey: string | null;
+  nNF?: number | null;
   protocol: string | null;
   sale: {
     number: number;
@@ -26,6 +28,9 @@ type DocRow = {
 type LineRow = {
   documentId: string;
   saleNumber: number;
+  kind?: string;
+  accessKey?: string | null;
+  nNF?: number | null;
   saleDate: string;
   customerName: string | null;
   productName: string;
@@ -61,6 +66,8 @@ export function FiscalNotesPrintPage() {
     if (params.get('customerId')) p.set('customerId', params.get('customerId')!);
     if (params.get('dateFrom')) p.set('dateFrom', params.get('dateFrom')!);
     if (params.get('dateTo')) p.set('dateTo', params.get('dateTo')!);
+    if (params.get('noteMin')) p.set('noteMin', params.get('noteMin')!);
+    if (params.get('noteMax')) p.set('noteMax', params.get('noteMax')!);
     return p.toString();
   }, [kind, params]);
 
@@ -136,6 +143,7 @@ export function FiscalNotesPrintPage() {
           head: (
             <tr>
               <th className="num">Controle</th>
+              <th>Nota</th>
               <th>Data</th>
               <th>Cliente</th>
               <th>Situação</th>
@@ -146,6 +154,7 @@ export function FiscalNotesPrintPage() {
           rows: items.map((r) => (
             <tr key={r.id}>
               <td className="num">{r.sale.number}</td>
+              <td>{fiscalNoteNumberLabel(r.kind, r.accessKey, r.nNF)}</td>
               <td>{formatDate(r.sale.createdAt)}</td>
               <td>{r.sale.customer?.name ?? 'Consumidor'}</td>
               <td>{statusLabel(r.status)}</td>
@@ -155,7 +164,7 @@ export function FiscalNotesPrintPage() {
           )),
           empty: (
             <tr>
-              <td colSpan={6} className="empty">
+              <td colSpan={7} className="empty">
                 {list.isLoading ? 'Carregando…' : 'Nenhum registro.'}
               </td>
             </tr>
@@ -171,7 +180,8 @@ export function FiscalNotesPrintPage() {
         tableClassName: 'data-table',
         head: (
           <tr>
-            <th className="num">NF</th>
+            <th className="num">Controle</th>
+            <th>Nota</th>
             <th>Data</th>
             <th>Cliente</th>
             <th>Produto</th>
@@ -184,6 +194,7 @@ export function FiscalNotesPrintPage() {
         rows: rows.map((r, i) => (
           <tr key={`${r.documentId}-${i}`}>
             <td className="num">{r.saleNumber}</td>
+            <td>{fiscalNoteNumberLabel(r.kind, r.accessKey, r.nNF)}</td>
             <td>{formatDate(r.saleDate)}</td>
             <td>{r.customerName ?? '—'}</td>
             <td>
@@ -200,7 +211,7 @@ export function FiscalNotesPrintPage() {
         )),
         empty: (
           <tr>
-            <td colSpan={8} className="empty">
+            <td colSpan={9} className="empty">
               {lines.isLoading ? 'Carregando…' : 'Nenhum registro.'}
             </td>
           </tr>

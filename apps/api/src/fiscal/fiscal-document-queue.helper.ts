@@ -17,6 +17,17 @@ export async function upsertFiscalDocumentQueue(
   const sale = await loadSaleForFiscalValidation(db, saleId);
   validateSaleItemsForFiscalEmission(sale);
 
+  const existing = await db.fiscalDocument.findUnique({ where: { saleId } });
+  if (
+    existing &&
+    (existing.status === FiscalDocumentStatus.AUTHORIZED ||
+      existing.status === FiscalDocumentStatus.CANCELLED ||
+      existing.status === FiscalDocumentStatus.BUILDING_XML ||
+      existing.status === FiscalDocumentStatus.SENT)
+  ) {
+    return existing;
+  }
+
   return db.fiscalDocument.upsert({
     where: { saleId },
     create: {

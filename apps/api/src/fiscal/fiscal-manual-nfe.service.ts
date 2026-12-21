@@ -227,6 +227,13 @@ export class FiscalManualNfeService {
     // Fora da contingência o XML é remontado do zero a cada envio com o cadastro atual
     // (cliente, IE, endereço, itens): a correção no cadastro vale no próximo "Enviar".
 
+    if (
+      doc.status === FiscalDocumentStatus.BUILDING_XML ||
+      doc.status === FiscalDocumentStatus.SENT
+    ) {
+      throw new BadRequestException('A emissão desta venda já está em andamento.');
+    }
+
     const alreadyProcessable =
       doc.status === FiscalDocumentStatus.QUEUED ||
       doc.status === FiscalDocumentStatus.CONTINGENCY;
@@ -291,7 +298,14 @@ export class FiscalManualNfeService {
       await db.fiscalDocument.updateMany({
         where: {
           id: { in: queuedIds },
-          status: { notIn: [FiscalDocumentStatus.AUTHORIZED, FiscalDocumentStatus.CANCELLED] },
+          status: {
+            notIn: [
+              FiscalDocumentStatus.AUTHORIZED,
+              FiscalDocumentStatus.CANCELLED,
+              FiscalDocumentStatus.BUILDING_XML,
+              FiscalDocumentStatus.SENT,
+            ],
+          },
         },
         data: { status: FiscalDocumentStatus.QUEUED, nextAttemptAt: new Date() },
       });

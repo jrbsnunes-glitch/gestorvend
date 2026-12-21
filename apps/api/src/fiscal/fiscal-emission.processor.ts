@@ -365,10 +365,21 @@ export class FiscalEmissionProcessorService {
         : null;
 
     if (!exportOnly) {
-      await db.fiscalDocument.update({
-        where: { id: doc.id },
+      const claimed = await db.fiscalDocument.updateMany({
+        where: {
+          id: doc.id,
+          status: {
+            in: [FiscalDocumentStatus.QUEUED, FiscalDocumentStatus.CONTINGENCY],
+          },
+        },
         data: { status: FiscalDocumentStatus.BUILDING_XML, lastError: null },
       });
+      if (claimed.count === 0) {
+        this.log.warn(
+          `Emissão ignorada: documento ${doc.id} já foi reservado ou concluído por outro envio.`,
+        );
+        return;
+      }
     }
 
     let exportedXml: { name: string; xml: string } | null = null;
@@ -380,6 +391,25 @@ export class FiscalEmissionProcessorService {
     const { company, settings } = ensured;
 
     await withIssuerEmitLock(db, settings.id, async () => {
+    if (!exportOnly) {
+      const fresh = await db.fiscalDocument.findUnique({ where: { id: doc.id } });
+      if (
+        fresh &&
+        (fresh.status === FiscalDocumentStatus.AUTHORIZED ||
+          fresh.status === FiscalDocumentStatus.CANCELLED ||
+          (fresh.protocol &&
+            fresh.accessKey &&
+            /^\d{44}$/.test(fresh.accessKey) &&
+            fresh.protocol !== 'DRY-RUN' &&
+            fresh.status !== FiscalDocumentStatus.BUILDING_XML &&
+            fresh.status !== FiscalDocumentStatus.SENT))
+      ) {
+        this.log.warn(
+          `Emissão ignorada: venda já possui nota ${fresh.status} chave=${fresh.accessKey ?? ''}.`,
+        );
+        return;
+      }
+    }
     const cnpj = company.cnpj.replace(/\D/g, '');
     if (cnpj.length !== 14 || cnpj === '00000000000000') {
       throw new Error('CNPJ da empresa inválido para emissão fiscal.');
@@ -1089,13 +1119,14 @@ export class FiscalEmissionProcessorService {
 
     const persistAuthorized = async (accessKey: string, protocol: string | null, xmlToSave: string) => {
       const saved = await this.outboundStorage.saveXml(tenantSlug, accessKey, xmlToSave);
-      await db.$transaction(async (tx) => {
-        await tx.fiscalIssuerSettings.update({
-          where: { id: settings.id },
-          data: isNfe ? { nfeLastNumber: nextNumber } : { nfceLastNumber: nextNumber },
-        });
-        await tx.fiscalDocument.update({
-          where: { id: doc.id },
+      const persisted = await db.$transaction(async (tx) => {
+        const wrote = await tx.fiscalDocument.updateMany({
+          where: {
+            id: doc.id,
+            status: {
+              notIn: [FiscalDocumentStatus.AUTHORIZED, FiscalDocumentStatus.CANCELLED],
+            },
+          },
           data: {
             status: FiscalDocumentStatus.AUTHORIZED,
             accessKey,
@@ -1107,12 +1138,25 @@ export class FiscalEmissionProcessorService {
             lastError: null,
           },
         });
+        if (wrote.count === 0) return false;
+        await tx.fiscalIssuerSettings.update({
+          where: { id: settings.id },
+          data: isNfe ? { nfeLastNumber: nextNumber } : { nfceLastNumber: nextNumber },
+        });
         await tx.sale.update({
           where: { id: doc.saleId },
           data: { fiscalIntegrationError: null },
         });
+        return true;
       });
+      if (!persisted) {
+        this.log.warn(
+          `Nota autorizada na SEFAZ não gravada por cima de outra chave. tenant=${tenantSlug} chave=${accessKey}`,
+        );
+        return false;
+      }
       this.logFiscalAuthorized(tenantSlug, sale, accessKey);
+      return true;
     };
 
     if (mode === 'dry-run') {
@@ -1122,7 +1166,8 @@ export class FiscalEmissionProcessorService {
           `<chNFe>${chave44}</chNFe><dhRecbto>${dhEmiIso}</dhRecbto><nProt>DRYRUN${nextNumber}</nProt>` +
           `<digVal>dry</digVal><cStat>100</cStat><xMotivo>Autorizado dry-run</xMotivo></infProt></protNFe>`,
       );
-      await persistAuthorized(chave44, 'DRY-RUN', fakeProc);
+      const drySaved = await persistAuthorized(chave44, 'DRY-RUN', fakeProc);
+      if (!drySaved) return;
       this.log.log(`[dry-run] ${isNfce ? 'NFC-e' : 'NF-e'} simulada tenant=${tenantSlug} chave=${chave44}`);
       return;
     }
@@ -1146,7 +1191,12 @@ export class FiscalEmissionProcessorService {
         agent,
       });
       if (recovered) {
-        await persistAuthorized(recovered.accessKey, recovered.protocol, recovered.nfeProc);
+        const savedRecovery = await persistAuthorized(
+          recovered.accessKey,
+          recovered.protocol,
+          recovered.nfeProc,
+        );
+        if (!savedRecovery) return;
         this.log.log(
           `${isNfce ? 'NFC-e' : 'NF-e'} recuperada por consulta tenant=${tenantSlug} chave=${recovered.accessKey}`,
         );
@@ -1185,7 +1235,8 @@ export class FiscalEmissionProcessorService {
       const nfeProc = parsed.protNFeXml
         ? buildNfeProcXml(signed, parsed.protNFeXml)
         : signed;
-      await persistAuthorized(accessKey, parsed.protocol ?? null, nfeProc);
+      const savedAuth = await persistAuthorized(accessKey, parsed.protocol ?? null, nfeProc);
+      if (!savedAuth) return;
       this.log.log(
         `${isNfce ? 'NFC-e' : 'NF-e'} autorizada tenant=${tenantSlug} chave=${accessKey}`,
       );
@@ -1207,7 +1258,12 @@ export class FiscalEmissionProcessorService {
         agent,
       });
       if (recovered) {
-        await persistAuthorized(recovered.accessKey, recovered.protocol, recovered.nfeProc);
+        const savedRecovery = await persistAuthorized(
+          recovered.accessKey,
+          recovered.protocol,
+          recovered.nfeProc,
+        );
+        if (!savedRecovery) return;
         this.log.log(
           `${isNfce ? 'NFC-e' : 'NF-e'} recuperada por consulta tenant=${tenantSlug} chave=${recovered.accessKey}`,
         );

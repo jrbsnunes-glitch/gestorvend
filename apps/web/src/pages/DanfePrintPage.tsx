@@ -8,6 +8,7 @@ import { api } from '../lib/api';
 import { isGestorVendDesktop } from '../lib/desktop-bridge';
 import { printDocument, saveDocumentPdf } from '../lib/desktop-print';
 import { formatBRL, formatCnpj, formatCpfCnpj, formatDate } from '../lib/format';
+import { fiscalNoteParts } from '../lib/fiscal-note-number';
 import { fiscalPaymentLabel } from '../lib/nfce-payment';
 import { formatNfceAccessKey, NfceQrImage, useNfceQrDataUrl } from '../lib/nfce-qr';
 import { DanfeNfeDocument, type DanfeNfePayload } from './DanfeNfeDocument';
@@ -146,8 +147,11 @@ export function DanfePrintPage() {
       doc.status === 'CONTINGENCY');
 
   useEffect(() => {
+    const noteNumber = doc ? fiscalNoteParts(doc.accessKey).nNF : null;
     document.title = doc
-      ? `${isNfce ? 'NFC-e' : 'DANFE NF-e'} #${doc.sale.number}`
+      ? noteNumber != null
+        ? `${isNfce ? 'NFC-e' : 'NF-e'} ${noteNumber} · controle ${doc.sale.number}`
+        : `${isNfce ? 'NFC-e' : 'DANFE NF-e'} #${doc.sale.number}`
       : 'Documento fiscal';
   }, [doc, isNfce]);
 

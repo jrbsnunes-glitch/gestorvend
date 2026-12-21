@@ -50,6 +50,11 @@ export type FiscalDocumentListQuery = {
   dateTo?: string | null;
   controlMin?: number | null;
   controlMax?: number | null;
+  /** Número da NF-e/NFC-e (nNF da chave), não o controle da venda. */
+  noteMin?: number | null;
+  noteMax?: number | null;
+  /** Controle, número da nota ou nome do cliente. */
+  q?: string | null;
   customerId?: string | null;
   customerSegment?: string | null;
   /** Se true, restringe a AUTHORIZED (combinável com contingency via OR). */
@@ -80,6 +85,21 @@ export class FiscalDocumentsService {
     const company = await db.company.findFirst({ orderBy: { createdAt: 'asc' } });
     if (!company) {
       throw new BadRequestException('Empresa não configurada');
+    }
+    const existing = await db.fiscalDocument.findUnique({ where: { saleId } });
+    if (existing?.status === FiscalDocumentStatus.AUTHORIZED) {
+      throw new BadRequestException('Esta venda já tem nota autorizada.');
+    }
+    if (existing?.status === FiscalDocumentStatus.CANCELLED) {
+      throw new BadRequestException(
+        'Esta venda já tem nota cancelada. Faça outra venda para emitir uma nova nota.',
+      );
+    }
+    if (
+      existing?.status === FiscalDocumentStatus.BUILDING_XML ||
+      existing?.status === FiscalDocumentStatus.SENT
+    ) {
+      throw new BadRequestException('A emissão desta venda já está em andamento.');
     }
     return upsertFiscalDocumentQueue(db, saleId, kind);
   }
@@ -341,10 +361,21 @@ export class FiscalDocumentsService {
     }
 
     const statusFilter = this.buildStatusFilter(q.authorized, q.contingency);
+    const noteIds = await this.idsByNoteNumber(db, q.noteMin, q.noteMax);
+    if (noteIds && noteIds.length === 0) {
+      return { total: 0, take, skip, items: [] };
+    }
+
+    const searchOr = await this.searchOr(db, q.q);
+    if (searchOr && searchOr.length === 0) {
+      return { total: 0, take, skip, items: [] };
+    }
 
     const where: Prisma.FiscalDocumentWhereInput = {
       ...(q.kind ? { kind: q.kind } : {}),
       ...(statusFilter ? { status: statusFilter } : {}),
+      ...(noteIds ? { id: { in: noteIds } } : {}),
+      ...(searchOr ? { OR: searchOr } : {}),
       sale: saleWhere,
     };
 
@@ -559,6 +590,8 @@ export class FiscalDocumentsService {
           kind: doc.kind,
           status: doc.status,
           accessKey: doc.accessKey,
+          nNF: parseNfceAccessKey(doc.accessKey).nNF,
+          serie: parseNfceAccessKey(doc.accessKey).serie,
           saleId: doc.saleId,
           saleNumber: doc.sale.number,
           saleDate: doc.sale.createdAt.toISOString(),
@@ -575,6 +608,46 @@ export class FiscalDocumentsService {
       }
     }
     return { total: lines.length, lines };
+  }
+
+  /** Ids cuja chave traz o nNF no intervalo. null = filtro ausente. */
+  private async idsByNoteNumber(
+    db: Awaited<ReturnType<TenantPrismaService['getClient']>>,
+    noteMin?: number | null,
+    noteMax?: number | null,
+  ): Promise<string[] | null> {
+    const hasMin = noteMin != null && Number.isFinite(noteMin);
+    const hasMax = noteMax != null && Number.isFinite(noteMax);
+    if (!hasMin && !hasMax) return null;
+    const min = hasMin ? Math.trunc(noteMin as number) : 0;
+    const max = hasMax ? Math.trunc(noteMax as number) : 999_999_999;
+    const rows = await db.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "FiscalDocument"
+      WHERE "accessKey" ~ '^[0-9]{44}$'
+        AND substring("accessKey" from 26 for 9)::int BETWEEN ${min} AND ${max}
+    `;
+    return rows.map((row) => row.id);
+  }
+
+  /** Controle da venda, número da nota ou nome do cliente. */
+  private async searchOr(
+    db: Awaited<ReturnType<TenantPrismaService['getClient']>>,
+    q?: string | null,
+  ): Promise<Prisma.FiscalDocumentWhereInput[] | null> {
+    const term = q?.trim();
+    if (!term) return null;
+    if (/^\d+$/.test(term)) {
+      const n = Number(term);
+      const noteIds = await this.idsByNoteNumber(db, n, n);
+      const or: Prisma.FiscalDocumentWhereInput[] = [{ sale: { number: n } }];
+      if (noteIds?.length) or.push({ id: { in: noteIds } });
+      return or;
+    }
+    return [
+      {
+        sale: { customer: { name: { contains: term, mode: 'insensitive' } } },
+      },
+    ];
   }
 
   private buildStatusFilter(
@@ -635,6 +708,8 @@ export class FiscalDocumentsService {
       kind: doc.kind,
       status: doc.status,
       accessKey: doc.accessKey,
+      serie: parseNfceAccessKey(doc.accessKey).serie,
+      nNF: parseNfceAccessKey(doc.accessKey).nNF,
       protocol: doc.protocol,
       sefazEnvironment: doc.sefazEnvironment,
       tpEmis: doc.tpEmis,

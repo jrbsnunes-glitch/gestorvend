@@ -36,6 +36,7 @@ import {
 } from '../lib/user-permissions';
 import { validateCpf } from '../lib/cpf';
 import { formatBRL, formatCpf, formatCpfCnpj, formatDate } from '../lib/format';
+import { fiscalNoteNumberLabel } from '../lib/fiscal-note-number';
 import { openPdvDraftMirror, openPdvDraftPdf } from '../lib/sales-reservation-print';
 import {
   formatSaleQty as formatCartQty,
@@ -348,10 +349,6 @@ function fiscalDocumentStatusPt(status: string): string {
     CANCELLED: 'cancelado',
   };
   return m[status] ?? status;
-}
-
-function fiscalDocumentKindPt(kind: string): string {
-  return kind === 'NF_E' ? 'NF-e' : 'NFC-e';
 }
 
 /* ----------------------------------------------------------------------------
@@ -4323,7 +4320,15 @@ function PosScreen({
                       {s.status === 'COMPLETED' && s.fiscalDocument && (
                         <div className="pos-fiscal-doc-line">
                           <span className="pos-fiscal-doc-label">DFe</span>{' '}
-                          {fiscalDocumentKindPt(s.fiscalDocument.kind)} ·{' '}
+                          {s.fiscalDocument.accessKey
+                            ? fiscalNoteNumberLabel(
+                                s.fiscalDocument.kind,
+                                s.fiscalDocument.accessKey,
+                              )
+                            : s.fiscalDocument.kind === 'NF_E'
+                              ? 'NF-e'
+                              : 'NFC-e'}{' '}
+                          · controle {s.number} ·{' '}
                           <strong>{fiscalDocumentStatusPt(s.fiscalDocument.status)}</strong>
                           {s.fiscalDocument.accessKey?.trim() ? (
                             <span className="pos-fiscal-doc-key">
